@@ -22,9 +22,12 @@ server auto-launches Outlook on first call; the new "modern" Outlook
 (olk.exe) is NOT supported.
 
 Tool categories (all prefixed `outlook_`):
-  - Mail: list, search, get, send, reply, forward, move, delete, mark, save_attachments
+  - Discovery: inventory, list_folders (all stores, PST/OST, calendars), create_folder
+  - Mail: find_mail, list, search, check_replied, get, send, reply, forward,
+    move, delete, mark, save_attachments
   - Folders: list_folders, create_folder
-  - Calendar: list_events, get_event, create_event, update_event, delete_event, respond_event
+  - Calendar: list_events (any discovered calendar), get_event, create_event,
+    update_event, delete_event, respond_event
   - Contacts: list_contacts, search_contacts (incl. org directory/GAL),
     get_contact, resolve_name (name -> SMTP address)
   - Tasks: list_tasks, create_task, complete_task
@@ -32,6 +35,23 @@ Tool categories (all prefixed `outlook_`):
   - Rules: list_rules, toggle_rule  (modifies live mail rules — confirm first)
   - Out-of-Office: get_out_of_office
   - Account: whoami  (sanity check on the bound mailbox)
+
+START WITH DISCOVERY when a request may involve more than the default
+Inbox: call outlook_inventory first. It maps every mounted store
+(Exchange/IMAP/POP, PST, OST), local unmounted PST files, mail folders,
+and calendar folders. Use its store-qualified paths verbatim. The
+well-known shortcut "inbox" only means the default mailbox's Inbox.
+
+For mail that is not in the default Inbox, prefer outlook_find_mail over
+guessing folders. It searches all visible Inboxes plus Sent by default,
+can include PST/archive folders, and reports exactly which folders were
+searched. Use outlook_check_replied before calling a message
+"unanswered"; it distinguishes reply_found, no_reply_found, and unknown
+coverage. Archive searches are slower, so prefer subject-only and date
+bounds.
+
+For calendar requests, use outlook_inventory to find calendars outside
+the default calendar, then pass the calendar path to outlook_list_events.
 
 Most read tools accept response_format='markdown' (default) or 'json'.
 Item references use Outlook EntryID strings; list tools return them on

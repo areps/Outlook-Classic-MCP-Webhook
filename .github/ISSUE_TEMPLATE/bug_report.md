@@ -1,38 +1,41 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Report an MCP, discovery, calendar, or webhook problem
 title: ''
 labels: ''
 assignees: ''
-
 ---
 
 **Describe the bug**
-A clear and concise description of what the bug is.
+A clear and concise description of what went wrong.
 
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
+**Component**
+- [ ] MCP server / Outlook tools
+- [ ] Mailbox, PST, archive, or calendar discovery
+- [ ] Cross-mailbox search or reply evidence
+- [ ] OpenBot webhook companion
+- [ ] Agent skill or documentation
+
+**To reproduce**
+1. Tool/command and arguments used (remove private data).
+2. Relevant folder path shape, e.g. `Store/Inbox`, not real addresses.
+3. What happened and what you expected.
+
+**Environment**
+- Windows version:
+- Outlook version / Microsoft 365 or standalone:
+- Python version:
+- `uv --version`:
+- MCP client or `outlook-mcp-openbot` command:
+- Version/commit:
+
+**Logs**
+Attach relevant lines from the MCP client or
+`%LOCALAPPDATA%\OutlookClassicMCPWebhook\bridge.log`. Redact email addresses,
+subjects, webhook URLs, and secrets.
 
 **Expected behavior**
-A clear and concise description of what you expected to happen.
-
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
-
-**Desktop (please complete the following information):**
- - OS: [e.g. iOS]
- - Browser [e.g. chrome, safari]
- - Version [e.g. 22]
-
-**Smartphone (please complete the following information):**
- - Device: [e.g. iPhone6]
- - OS: [e.g. iOS8.1]
- - Browser [e.g. stock browser, safari]
- - Version [e.g. 22]
+What should have happened?
 
 **Additional context**
-Add any other context about the problem here.
+Anything else that helps, without mailbox contents or signing secrets.

@@ -29,11 +29,28 @@ def register(mcp, bridge) -> None:
     )
     @safe_call
     async def outlook_list_events(
-        start: Annotated[Optional[str], Field(description="ISO-8601 start of range. Defaults to now.")] = None,
-        end: Annotated[Optional[str], Field(description="ISO-8601 end of range. Defaults to start+14d.")] = None,
+        start: Annotated[
+            Optional[str],
+            Field(description="ISO-8601 start of range. Defaults to now."),
+        ] = None,
+        end: Annotated[
+            Optional[str],
+            Field(description="ISO-8601 end of range. Defaults to start+14d."),
+        ] = None,
         limit: Annotated[int, Field(ge=1, le=200)] = 50,
         include_recurrences: Annotated[bool, Field()] = True,
-        response_format: Annotated[str, Field(description="'markdown' or 'json'.")] = "markdown",
+        calendar: Annotated[
+            Optional[str],
+            Field(
+                description=(
+                    "Calendar folder path from outlook_inventory. Omit for the "
+                    "default calendar."
+                )
+            ),
+        ] = None,
+        response_format: Annotated[
+            str, Field(description="'markdown' or 'json'.")
+        ] = "markdown",
     ) -> CallToolResult:
         """List calendar events in a date range, including recurring instances."""
         data = await bridge.call(
@@ -42,6 +59,7 @@ def register(mcp, bridge) -> None:
             end=end,
             limit=limit,
             include_recurrences=include_recurrences,
+            calendar=calendar,
         )
         return ui_result(format_response(data, response_format), data)
 
@@ -59,10 +77,20 @@ def register(mcp, bridge) -> None:
     @safe_call
     async def outlook_get_event(
         entry_id: Annotated[str, Field(description="EntryID of the event.")],
-        response_format: Annotated[str, Field(description="'markdown' or 'json'.")] = "markdown",
+        store_id: Annotated[
+            Optional[str],
+            Field(description="Optional store ID from the event list result."),
+        ] = None,
+        response_format: Annotated[
+            str, Field(description="'markdown' or 'json'.")
+        ] = "markdown",
     ) -> CallToolResult:
         """Fetch an event with attendees, body, and recurrence info."""
-        data = await bridge.call(cal_client.get_event, entry_id=entry_id)
+        data = await bridge.call(
+            cal_client.get_event,
+            entry_id=entry_id,
+            store_id=store_id,
+        )
         return ui_result(format_response(data, response_format), data)
 
     @mcp.tool(
@@ -78,13 +106,17 @@ def register(mcp, bridge) -> None:
     @safe_call
     async def outlook_create_event(
         subject: Annotated[str, Field(description="Event subject.")],
-        start: Annotated[str, Field(description="ISO-8601 start time (e.g. '2026-05-01T14:00:00').")],
+        start: Annotated[
+            str, Field(description="ISO-8601 start time (e.g. '2026-05-01T14:00:00').")
+        ],
         end: Annotated[str, Field(description="ISO-8601 end time.")],
         location: Annotated[Optional[str], Field()] = None,
         body: Annotated[Optional[str], Field()] = None,
         attendees: Annotated[
             Optional[list[str]],
-            Field(description="Email addresses. Adding any attendee turns this into a meeting."),
+            Field(
+                description="Email addresses. Adding any attendee turns this into a meeting."
+            ),
         ] = None,
         is_online_meeting: Annotated[bool, Field()] = False,
         reminder_minutes: Annotated[Optional[int], Field(ge=0, le=10080)] = 15,
@@ -170,7 +202,9 @@ def register(mcp, bridge) -> None:
     @safe_call
     async def outlook_respond_event(
         entry_id: Annotated[str, Field(description="EntryID of the meeting.")],
-        response: Annotated[str, Field(description="One of: 'accept', 'tentative', 'decline'.")],
+        response: Annotated[
+            str, Field(description="One of: 'accept', 'tentative', 'decline'.")
+        ],
         send_response: Annotated[bool, Field()] = True,
     ) -> str:
         """Accept / tentatively accept / decline a meeting invite."""

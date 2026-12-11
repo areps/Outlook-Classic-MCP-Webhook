@@ -4,9 +4,10 @@ Every `outlook_*` tool, with parameters, defaults, return shape, and notes on ch
 
 ## Contents
 
-- [Mail](#mail) — list_mails, search_mails, get_mail, send_mail, reply_mail, forward_mail, move_mail, delete_mail, mark_mail, save_attachments
+- [Discovery](#discovery) — inventory, list_folders, create_folder
+- [Mail](#mail) — find_mail, check_replied, list_mails, search_mails, get_mail, send_mail, reply_mail, forward_mail, move_mail, delete_mail, mark_mail, save_attachments
 - [Folders](#folders) — list_folders, create_folder
-- [Calendar](#calendar) — list_events, get_event, create_event, update_event, delete_event, respond_event
+- [Calendar](#calendar) — list_events (any calendar), get_event, create_event, update_event, delete_event, respond_event
 - [Contacts](#contacts) — list_contacts, search_contacts, get_contact, resolve_name
 - [Tasks](#tasks) — list_tasks, create_task, complete_task
 - [Categories](#categories) — list_categories, set_category
@@ -14,6 +15,34 @@ Every `outlook_*` tool, with parameters, defaults, return shape, and notes on ch
 - [Out-of-Office](#out-of-office) — get_out_of_office
 - [Account](#account) — whoami
 - [Common return-field glossary](#common-return-field-glossary)
+
+---
+
+## Discovery
+
+### `outlook_inventory`
+
+Map every mounted store, mail folder, calendar, and local PST. Read-only.
+
+| Param | Type | Default | Notes |
+| ----- | ---- | ------- | ----- |
+| `max_depth` | int 1–10 | `6` | Folder depth per store. |
+| `include_counts` | bool | `true` | Include item and unread counts. |
+| `include_unmounted_psts` | bool | `true` | Scan standard Outlook data directories for local `.pst` files. Never mounts them. |
+| `response_format` | str | `json` | `json` is the useful default for chaining. |
+
+**Returns**: `{ generated_at, store_count, calendar_count, mail_folder_count, stores, calendars, mail_folders, pst_files, unmounted_psts, warnings, notes }`.
+
+Each store has `store_id`, `display_name`, `root_name`, `kind`
+(`mailbox`/`pst`/`ost`/`data_file`), `file_path`, `is_default`, `accounts`,
+and `folders`. Each folder has `name`, `path`, `folder_id`, `entry_id`,
+`item_count`, `unread_count`, `default_item_type`, `folder_type`, `store_id`,
+and `store_name`. `path` is directly reusable by mail, folder, and calendar
+tools. `pst_files` lists every discovered `.pst` with a `mounted` flag;
+`unmounted_psts` is the subset that Outlook has not mounted.
+
+**Use this first** when the location is ambiguous. It never reads message
+bodies, mounts PSTs, or changes Outlook state.
 
 ---
 
@@ -34,7 +63,7 @@ List mail items from a folder, newest first. Read-only.
 | `from_address`   | string    | `null`      | **Substring** match on sender. See gotcha re: `EX:/O=...` addresses. |
 | `response_format`| `markdown`/`json` | `markdown` | Use `json` to extract `entry_id`s. |
 
-**Returns** (`json` shape): `{ folder, count, offset, limit, items: [...], has_more, next_offset }`. Each item has: `entry_id, subject, from, from_address, to, received, unread, has_attachments, importance, preview` (200-char body excerpt).
+**Returns** (`json` shape): `{ folder, folder_path, store_id, count, offset, limit, items: [...], has_more, next_offset }`. Each item has: `entry_id, conversation_id, subject, from, from_address, to, received, unread, has_attachments, importance, preview` (200-char body excerpt).
 
 ### `outlook_search_mails`
 
@@ -46,13 +75,53 @@ Search a single folder by subject/body, subject-only, sender, or raw DASL. Read-
 | `folder`         | string   | `"inbox"`        | Where to search. |
 | `scope`          | enum     | `"subject_body"` | `subject_body` (default), `subject`, `from`, or `dasl`. |
 | `limit`          | int 1–100| `25`             | |
+| `since`          | ISO-8601 | `null`           | Optional lower bound on `ReceivedTime`. |
+| `until`          | ISO-8601 | `null`           | Optional upper bound on `ReceivedTime`. |
 | `response_format`| str      | `markdown`       | |
 
-**Returns**: `{ query, scope, folder, count, items: [...] }`. Items have the same summary shape as `list_mails`.
+**Returns**: `{ query, scope, folder, folder_path, store_id, count, items: [...] }`. Items have the same summary shape as `list_mails`.
 
 Multi-word queries match items containing **all** the words (not the exact phrase), so `"teams not working"` finds "MESP-1 teams is not working". `scope='from'` matches display name, raw address, **and** the real SMTP address (works for Exchange senders too).
 
 `scope='dasl'` is for power use — pass a complete `@SQL=...` filter and the server applies it raw. Only reach for this when subject_body/subject/from can't express what the user wants.
+
+### `outlook_find_mail`
+
+Search across all visible Inboxes and Sent folders, with optional archive/PST coverage. Read-only.
+
+| Param | Type | Default | Notes |
+| ----- | ---- | ------- | ----- |
+| `query` | string | required | Search keywords. |
+| `account` | string | `null` | Mailbox display name or SMTP address from inventory. |
+| `folder_hint` | string | `null` | Exact folder path/name; overrides the normal search plan. |
+| `include_sent` | bool | `true` | Include Sent folders. |
+| `include_archives` | bool | `false` | Include PST/archive mail folders. Prefer subject + date bounds. |
+| `scope` | enum | `subject` | `subject`, `subject_body`, `from`, or `dasl`. |
+| `per_folder_limit` | int 1–50 | `10` | Max results per folder. |
+| `total_limit` | int 1–200 | `50` | Max results overall. |
+| `max_folders` | int 1–50 | `12` | Bound the search plan. |
+| `since` / `until` | ISO-8601 | `null` | Optional date bounds. |
+| `response_format` | str | `json` | |
+
+**Returns**: `{ query, scope, account, count, items, searched_folders, skipped_folders, has_more, suggestions }`. Items include `folder_path`, `store_id`, `store_name`, and `conversation_id`.
+
+Use this when `outlook_search_mails` on the default Inbox returns nothing. `suggestions` explains what was not searched (for example archives) and how to widen safely. An empty result means "not in the searched folders", not "does not exist".
+
+### `outlook_check_replied`
+
+Look for reply evidence in Sent folders. Read-only.
+
+| Param | Type | Default | Notes |
+| ----- | ---- | ------- | ----- |
+| `entry_id` | string | required | The received mail. |
+| `store_id` | string | `null` | Optional store ID from the mail result. |
+| `include_archives` | bool | `false` | Also inspect Sent-like folders in PST/archive stores. |
+| `limit` | int 1–100 | `25` | Max sent items to inspect per folder. |
+| `response_format` | str | `json` | |
+
+**Returns**: `{ entry_id, conversation_id, status, coverage, searched_folders, matches }`.
+
+Status is `reply_found`, `no_reply_found`, `unknown`, or `not_applicable`. `coverage` is `sent_only` or `sent_and_archives`. A `no_reply_found` result is evidence, not proof; report the coverage and never treat `unknown` as unanswered.
 
 ### `outlook_get_mail`
 
@@ -64,6 +133,7 @@ Fetch the body, all headers, and the attachment manifest for one mail. Read-only
 | `include_body`   | bool   | `true`   | If false, omits `body`. Useful when you only need metadata. |
 | `include_html`   | bool   | `false`  | Adds the raw `html_body`. Usually huge — leave off unless you specifically need the markup. |
 | `max_body_chars` | int ≥0 | `10000`  | Body truncation cap; `0` = unlimited. |
+| `store_id`       | string | `null`   | Optional store ID when EntryIDs are not unique across stores. |
 | `response_format` | str | `markdown` | |
 
 **Returns**: `{ entry_id, conversation_id, subject, from, from_address, to, cc, bcc, received, sent, unread, importance, categories, attachments: [{index, filename, size_bytes}], body }` plus `body_truncated`/`body_total_chars` when the cap was hit (re-call with a higher `max_body_chars` to read more) and `html_body` when `include_html=true`.
@@ -177,11 +247,11 @@ Walk the folder tree under a root.
 
 | Param            | Type    | Default | Notes |
 | ---------------- | ------- | ------- | ----- |
-| `root`           | string  | `null`  | Folder to start from. Default = the default mailbox root. |
-| `max_depth`      | int 1–10| `4`     | How deep to walk. |
+| `root`           | string  | `null`  | Folder to start from. Default = every mounted store. |
+| `max_depth`      | int 1–10| `4`     | How deep to walk per store. |
 | `response_format`| str     | `markdown` | |
 
-**Returns**: `{ count, items: [{name, path, item_count, unread_count, default_item_type}, ...] }`. The `path` strings are exactly what you pass back as a `folder` parameter elsewhere.
+**Returns**: `{ count, items: [{name, path, folder_id, entry_id, item_count, unread_count, default_item_type, folder_type, store_id, store_name}, ...] }`. The `path` strings are store-qualified and can be passed back as a `folder`, `root`, or `calendar` parameter.
 
 ### `outlook_create_folder`
 
@@ -208,9 +278,10 @@ List calendar events in a date range, including expanded recurring instances.
 | `end`                 | ISO-8601| `start + 14d`  | |
 | `limit`               | int 1–200| `50`          | |
 | `include_recurrences` | bool    | `true`         | If false, only the master entries — usually you want true. |
+| `calendar`        | string  | `null`         | Calendar folder path from `outlook_inventory`. Omit for the default calendar. |
 | `response_format`     | str     | `markdown`     | |
 
-**Returns**: `{ start, end, count, items: [...] }`. Items: `entry_id, subject, start, end, location, organizer, is_recurring, all_day, preview` (200-char body excerpt).
+**Returns**: `{ start, end, calendar, store_id, count, items: [...] }`. Items: `entry_id, store_id, calendar, subject, start, end, location, organizer, is_recurring, all_day, preview` (200-char body excerpt).
 
 ### `outlook_get_event`
 
@@ -219,6 +290,7 @@ Full event detail, including attendees and their RSVP status.
 | Param      | Type   | Default | Notes |
 | ---------- | ------ | ------- | ----- |
 | `entry_id` | string | required | |
+| `store_id` | string | `null` | Optional store ID from the event list result. |
 | `response_format` | str | `markdown` | |
 
 **Returns**: summary fields + `body, attendees: [{name, address, type, response}], reminder_minutes, categories`.
@@ -416,6 +488,8 @@ Returns the bound user, the account list, and the user's timezone: `{ current_us
 ## Common return-field glossary
 
 - `entry_id` — opaque, stable handle for an item. Pass back verbatim. Becomes invalid on delete; changes on cross-store move.
+- `store_id` — stable ID for the Outlook store that owns an item/folder. Use it when a tool accepts it to disambiguate across PSTs/mailboxes.
+- `folder_path` — store-qualified path from discovery. Pass it back as `folder`, `root`, or `calendar`.
 - `conversation_id` — groups mails in a thread. Same value across replies/forwards in one conversation.
 - `from` — display name of the sender.
 - `from_address` — sender address. **For Exchange senders, this is an `EX:/O=...` distinguished name, not SMTP.** Match by substring.

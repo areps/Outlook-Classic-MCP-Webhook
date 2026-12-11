@@ -1,128 +1,261 @@
 ---
 name: outlook
 description: >-
-  Use Microsoft Outlook end-to-end — read, search, triage, and send mail; manage calendar events and meeting invites; work with contacts, tasks, color categories, and mail rules; check Out-of-Office. Trigger this skill whenever the user asks to do anything with their inbox, email, calendar, meetings, contacts, or to-do list AND tools whose names start with `outlook_` are available (e.g. `outlook_list_mails`, `outlook_send_mail`, `outlook_create_event`). Trigger even when the user doesn't say "Outlook" — phrases like "check my inbox", "what's on my calendar this week", "draft a reply to that email about Y", "schedule a meeting with Sarah Friday at 3", "remind me to follow up next Monday", "move that thread to a folder", "find Bob's phone number", or "is my OOO still on?" all qualify. The skill teaches the right way to chain these tools: how to refer to folders, how item handles work, how to format dates, how to recur an event, and which calls have side effects you must confirm first.
+  Use Microsoft Outlook end-to-end — discover every mailbox/PST/archive and
+  calendar; read, search, triage, and send mail; manage events, contacts,
+  tasks, categories, rules, and Out-of-Office. Trigger whenever the user asks
+  about an inbox, email, calendar, meeting, archive, PST, contact, or to-do
+  list and tools whose names start with `outlook_` are available. The skill
+  teaches discovery-first folder resolution, store-qualified paths,
+  cross-mailbox search, reply-evidence checks, calendar selection, EntryID
+  handling, ISO dates, recurrence, and which writes require confirmation.
 ---
 
 # Outlook
 
-You have tools whose names begin with `outlook_` that operate on the user's actual Microsoft Outlook account. They read and write live data — sent mail goes out, deleted items move to Deleted Items, accepted invites notify organizers. Treat write operations the way you would treat any user-visible action: confirm intent first.
+You have tools whose names begin with `outlook_` that operate on the user's
+actual Microsoft Outlook profile. They read and write live data: sent mail
+goes out, deleted items move to Deleted Items, and accepted invites notify
+organizers. Confirm write operations before calling them.
 
-## When to use this skill
+## The most important rule: discover before you search
 
-Activate whenever the user wants to do something with their Outlook data. The user does not need to say "Outlook." Triggers include:
+**Never assume an empty default Inbox means the item does not exist.** A
+profile can contain multiple Exchange/IMAP/POP stores, mounted PST archives,
+OST files, shared mailboxes, and several calendar folders. The well-known
+`inbox` shortcut only means the default mailbox's Inbox.
 
-- **Mail**: "any new emails from X?", "draft a reply to that thread about Y", "forward Bob's note to the team", "clean out my inbox", "save the attachment from Sarah's email"
-- **Calendar / meetings**: "what do I have Friday?", "schedule 30 min with Alice next Tuesday", "make that meeting recurring weekly", "decline the 4pm", "what time is the all-hands?"
-- **Contacts**: "what's Carlos's email?", "phone number for the legal team contact"
-- **Tasks**: "remind me to send the report Monday", "mark the budget task done"
-- **Categories / rules / OOO**: "tag that email as Important", "is my OOO still on?", "turn off the rule that auto-files Jira mail"
+Start with:
 
-If `outlook_*` tools are not available in the session, the underlying integration isn't installed yet. Don't guess or improvise — instead, read `references/setup.md` and walk the user through installing it (Windows + classic Outlook + a one-line install + restart their MCP client). After install they restart the client and the tools appear.
+```text
+outlook_inventory(response_format="json")
+```
+
+when any of these are true:
+
+- The user mentions another account, a shared mailbox, an archive, a PST, or
+  a calendar outside the default calendar.
+- A default-Inbox search returned nothing.
+- You need to check Sent folders or reply status.
+- You do not already have a store-qualified path from earlier in the session.
+
+The inventory returns:
+
+- `stores`: store ID, display name, kind (`mailbox`, `pst`, `ost`,
+  `data_file`), file path, accounts, and folder trees.
+- `mail_folders`: every mail folder with a reusable `path`.
+- `calendars`: every calendar folder with a reusable `path`.
+- `pst_files`: every discovered local `.pst` with a `mounted` flag.
+- `unmounted_psts`: the subset that Outlook has not mounted. These are
+  discovered on disk only; the tool never mounts them.
+- `warnings` and `notes`.
+
+Use the returned `path` strings **verbatim**. Do not reconstruct them from
+memory and do not assume the Outlook folder pane order is the path.
+
+If an unmounted PST looks relevant, tell the user it must be added/mounted in
+Outlook before its contents can be searched. Do not claim you searched it.
 
 ## Tool catalog
 
-All tools are prefixed `outlook_`. Memorize the categories; consult `references/tools.md` for exact parameters and return shapes the first time you reach for one.
+All tools are prefixed `outlook_`. Consult `references/tools.md` for exact
+parameters and return shapes.
 
-| Category       | Tools |
-| -------------- | ----- |
-| Mail           | `list_mails`, `search_mails`, `get_mail`, `send_mail`, `reply_mail`, `forward_mail`, `move_mail`, `delete_mail`, `mark_mail`, `save_attachments` |
-| Folders        | `list_folders`, `create_folder` |
-| Calendar       | `list_events`, `get_event`, `create_event`, `update_event`, `delete_event`, `respond_event` |
-| Contacts       | `list_contacts`, `search_contacts` (incl. org directory), `get_contact`, `resolve_name` |
-| Tasks          | `list_tasks`, `create_task`, `complete_task` |
-| Categories     | `list_categories`, `set_category` |
-| Rules          | `list_rules`, `toggle_rule` |
-| Out-of-Office  | `get_out_of_office` (read-only) |
-| Account        | `whoami` |
+| Category | Tools |
+| -------- | ----- |
+| Discovery | `inventory`, `list_folders`, `create_folder` |
+| Mail | `find_mail`, `check_replied`, `list_mails`, `search_mails`, `get_mail`, `send_mail`, `reply_mail`, `forward_mail`, `move_mail`, `delete_mail`, `mark_mail`, `save_attachments` |
+| Calendar | `list_events`, `get_event`, `create_event`, `update_event`, `delete_event`, `respond_event` |
+| Contacts | `list_contacts`, `search_contacts` (saved contacts + org directory), `get_contact`, `resolve_name` |
+| Tasks | `list_tasks`, `create_task`, `complete_task` |
+| Categories | `list_categories`, `set_category` |
+| Rules | `list_rules`, `toggle_rule` |
+| Out-of-Office | `get_out_of_office` (read-only) |
+| Account | `whoami` |
 
-## Conventions you must internalize
+## Mail discovery and search
 
-These rules are the same across every tool. Internalize them and you'll rarely need to peek at `references/tools.md`.
+### Finding a message
 
-### Folder references
+1. Use `outlook_find_mail` when the mailbox/folder is uncertain. It searches
+   all visible Inboxes plus Sent folders by default and returns
+   `searched_folders`, `skipped_folders`, and `suggestions`.
+2. Narrow with `account=`, `folder_hint=`, `since=`, and `until=` when
+   possible.
+3. Start with `scope="subject"` and a few distinctive words. Use
+   `scope="subject_body"` only after narrowing the folder set.
+4. Set `include_archives=true` when the message may be in a PST or archive.
+   Archive body searches can be very slow; prefer subject + date bounds.
+5. Use `outlook_search_mails` when you already know the exact folder, and
+   `outlook_list_mails` when you want a chronological page rather than a
+   query.
+
+Read the full message with `outlook_get_mail` before replying or summarizing
+its content. Search results only contain a short preview.
+
+### Checking whether a message was answered
+
+Do not infer "unanswered" from an empty Inbox or one Sent folder. Call:
+
+```text
+outlook_check_replied(entry_id="...", store_id="...", include_archives=true)
+```
+
+Interpret the result carefully:
+
+- `reply_found`: a matching sent item was found; use it as evidence.
+- `no_reply_found`: the searched Sent folders had no match. Report the
+  coverage (`sent_only` vs `sent_and_archives`), not absolute certainty.
+- `unknown`: no usable Sent coverage or no subject to match. You must not
+  claim the message is unanswered.
+
+## Calendar discovery
+
+There can be several calendars: the default calendar, PST calendars, archive
+calendars, shared calendars, and holiday/semester calendars. Use
+`outlook_inventory` and pass the chosen calendar's `path` to
+`outlook_list_events`:
+
+```text
+outlook_list_events(
+  start="2026-12-14T00:00:00",
+  end="2026-12-21T23:59:59",
+  calendar="Archive PST/Calendar",
+  response_format="json"
+)
+```
+
+If the user asks "what's on my calendar?" and only the default calendar is
+needed, the `calendar` parameter can be omitted. If they ask about a specific
+account, project, archive, or holiday calendar, discover it first.
+
+## Folder references
 
 Any parameter named `folder`, `target_folder`, `parent`, or `root` accepts:
 
-- A **well-known name** (case-insensitive): `inbox`, `sent`, `drafts`, `deleted` (alias `trash`), `outbox`, `junk` (alias `spam`), `calendar`, `contacts`, `tasks`, `notes`.
-- A **slash path** under the default mailbox: `Inbox/Projects/Acme`.
-- A **store-qualified path** when the user has more than one mailbox or PST: `Mailbox - you@example.com/Inbox/Projects/Acme`.
+- A well-known name (case-insensitive): `inbox`, `sent`, `drafts`, `deleted`
+  (alias `trash`), `outbox`, `junk` (alias `spam`), `calendar`, `contacts`,
+  `tasks`, `notes`. These resolve against the **default** store only.
+- A slash path under the default mailbox: `Inbox/Projects/Acme`.
+- A store-qualified path from inventory:
+  `Archive PST/Inbox/Sent`, `Shared Mailbox/Inbox`, `Personal Folders/Calendar`.
 
-When unsure of the exact path, call `outlook_list_folders` first and use the path string it returns verbatim.
+`outlook_list_folders()` with no `root` lists every mounted store. Use it when
+you need a focused tree walk; use `outlook_inventory` when you also need
+store types, account mappings, PST files, and calendar classification.
 
-### Item identity: `EntryID`
+## Item identity: `EntryID`
 
-Every mail, event, contact, and task has a stable `entry_id` string. List/search tools return it on every item; pass that exact string back to detail/edit/delete/reply/move tools. **Never invent an `entry_id`. Never paste a subject line into an `entry_id` field.**
+Every mail, event, contact, and task has an `entry_id`. List/search tools
+return it; pass it back verbatim to detail/edit/delete/reply/move tools.
+**Never invent an EntryID or paste a subject into an EntryID field.**
 
-If the user refers to an item by description ("the email from Bob about Q3"), first find it (e.g. `search_mails`), then act on the returned `entry_id`.
+EntryIDs become invalid after deletion and can change after a cross-store
+move. If you get "Item not found", re-list to refresh. For multi-store
+operations, use the `store_id` returned with the item when a tool accepts it.
 
-`entry_id`s become invalid if the item is deleted; moving an item between stores produces a new ID. If you get an "Item not found" error, re-list to refresh.
+## Dates and times
 
-### Dates and times
+All date/time parameters are ISO-8601: `2026-04-25T14:30:00`. Without a
+timezone suffix, the value is interpreted as local time. Returned timestamps
+carry the user's local UTC offset. Present them as-is; do not convert them to
+UTC or another timezone. Resolve relative dates yourself using the current
+conversation date.
 
-All date/time parameters are **ISO-8601** strings: `2026-04-25T14:30:00`. Without a timezone suffix the value is interpreted as the user's local time, which is what the user expects.
+## `response_format`
 
-Resolve relative phrasing ("Friday at 3", "next Monday morning", "tomorrow") yourself before calling — the tools don't parse natural language. Use today's date from the conversation context as the anchor.
+Most read tools accept `response_format='markdown'` or `'json'`. Use `json`
+when you need to extract an `entry_id`, folder path, store ID, or other field
+for a follow-up call. Use `markdown` for a final human-readable answer.
 
-### `response_format`
-
-Most read tools accept `response_format='markdown'` (default; pretty for the user) or `response_format='json'` (structured for you to parse). Pick **`json`** when you need to extract a field (almost always an `entry_id`) to chain into another call. Pick **`markdown`** when the result is the final answer to the user.
-
-### Recurrence (calendar)
+## Recurrence (calendar)
 
 `outlook_create_event` accepts an optional `recurrence` object:
 
 ```json
 {
-  "type": "weekly",         // "daily" | "weekly" | "monthly" | "yearly"
-  "interval": 1,            // every N units; default 1
-  "occurrences": 10,        // OR
-  "end_date": "2026-12-31"  // ISO date — provide one or the other; omit both for indefinite
+  "type": "weekly",
+  "interval": 1,
+  "occurrences": 10,
+  "end_date": "2026-12-31"
 }
 ```
 
-`update_event` does not change recurrence. If the user wants to alter a recurring series' cadence, the simplest path is delete + recreate.
+Use `occurrences` or `end_date`, not both. Omit both for indefinite. Updating
+an event does not change its recurrence pattern; delete and recreate if the
+user asks to change cadence.
 
-### Filesystem paths
+## Filesystem paths
 
-`attachments=` (on `send_mail`/`reply_mail`/`forward_mail`) and `output_dir=` (on `save_attachments`) require **absolute paths under the user's profile directory** (`C:\Users\<them>\...`). This sandbox is enforced; you can't bypass it from a tool call. If the user really needs a path elsewhere (a network share, D:\, etc.), they have to set `OUTLOOK_MCP_ALLOW_ANY_PATH=1` in their environment — tell them, don't try to work around it.
+`attachments=` and `output_dir=` require absolute paths under the user's
+profile by default. Set `OUTLOOK_MCP_ALLOW_ANY_PATH=1` only when the user
+explicitly needs a different location. Attachment filenames from senders are
+validated to prevent path traversal.
 
-### Read tools are free; write tools have side effects
+## Read tools are free; write tools have side effects
 
 Read freely:
-`list_mails`, `search_mails`, `get_mail`, `list_folders`, `list_events`, `get_event`, `list_contacts`, `search_contacts`, `get_contact`, `resolve_name`, `list_tasks`, `list_categories`, `list_rules`, `get_out_of_office`, `whoami`.
+`inventory`, `find_mail`, `check_replied`, `list_mails`, `search_mails`,
+`get_mail`, `list_folders`, `list_events`, `get_event`, `list_contacts`,
+`search_contacts`, `get_contact`, `resolve_name`, `list_tasks`,
+`list_categories`, `list_rules`, `get_out_of_office`, `whoami`.
 
-Confirm before calling (these change shared state or send messages):
-`send_mail`, `reply_mail`, `forward_mail`, `delete_mail`, `move_mail`, `mark_mail`, `save_attachments`, `create_event` (especially with attendees — that sends a meeting invite immediately), `update_event`, `delete_event`, `respond_event` (with `send_response=true`), `create_folder`, `create_task`, `complete_task`, `set_category`, `toggle_rule`.
+Confirm before calling:
+`send_mail`, `reply_mail`, `forward_mail`, `delete_mail`, `move_mail`,
+`mark_mail`, `save_attachments`, `create_event` (with attendees this sends an
+invite immediately), `update_event`, `delete_event`, `respond_event` (with
+`send_response=true`), `create_folder`, `create_task`, `complete_task`,
+`set_category`, `toggle_rule`.
 
-Two staging tricks worth knowing:
-- `outlook_send_mail(..., save_only=true)` saves to Drafts without sending — perfect for "draft a reply for me to look at" requests.
-- `outlook_respond_event(..., send_response=false)` records your local accept/decline without emailing the organizer.
+Staging tricks:
+
+- `outlook_send_mail(..., save_only=true)` saves to Drafts instead of sending.
+- `outlook_respond_event(..., send_response=false)` records the response
+  locally without emailing the organizer.
+- `reply_mail` has no `save_only`; build a draft with `send_mail` if the user
+  wants to review first.
 
 ## Default workflow
 
-1. **Identify the item.** For mail, prefer `search_mails` over `list_mails` when the user describes content (subject keyword, sender name). For calendar, `list_events` with a date range. Capture `entry_id`s as you go (`response_format='json'` makes this clean).
-2. **Read the full record before editing or replying.** `get_mail` / `get_event` return the full body — list/search results only include a 200-char preview, which is not enough to write a grounded reply.
-3. **Confirm destructive or outbound actions** unless explicitly authorized. State the verb, recipients, and key fields. For replies, show the user the body you're about to send, or save it as a draft and tell them where to find it.
-4. **Act, then report briefly.** "Sent — replied-all to 'Re: Q3 budget' with the revised numbers." Don't echo raw JSON unless asked.
+1. **Discover.** Call `outlook_inventory` when the location is not obvious.
+2. **Find.** Use `outlook_find_mail` for mail, `outlook_list_events` with a
+   discovered `calendar` for events, or a targeted single-folder search when
+   the path is known.
+3. **Read.** Fetch the full item before replying, forwarding, or making
+   claims about its content.
+4. **Confirm.** State the action, recipients, and key fields before any write.
+5. **Act and report.** Use the returned `entry_id`/`new_entry_id` and report
+   the result briefly.
 
 ## Critical gotchas
 
-Read `references/gotchas.md` for the complete list. The non-negotiables:
+- **Exchange senders may be `EX:/O=...`**, not SMTP. Use
+  `search_mails(scope="from")` or a name substring, not exact address equality.
+- **Archive body searches time out.** Use subject-only + date bounds first.
+- **PST discovery is not mounting.** Unmounted PSTs cannot be searched until
+  the user adds them in Outlook.
+- **Sent folders vary.** `Inbox/Sent`, `Sent Items`, and archive Sent folders
+  are different locations. Check coverage before calling mail unanswered.
+- **Programmatic Access prompts** can block send/reply/delete. If the user
+  says nothing was sent, check Outlook Trust Center settings.
+- **First calls can take 5–30 seconds.** Outlook may be launching or
+  reconnecting; do not retry and duplicate writes.
+- **Only classic Outlook is supported.** New Outlook (`olk.exe`) has no COM
+  surface.
+- **Rule toggles are live.** List rules, confirm the exact name, then toggle.
+- **OOO is read-only.** Direct the user to Outlook → File → Automatic Replies
+  to change it.
 
-- **Exchange sender addresses look like `EX:/O=...` distinguished names**, not SMTP. When filtering with `from_address` in `list_mails`, pass a name substring (e.g. `"sarah"`) rather than an exact address.
-- **Mail rule toggling is live.** `toggle_rule` flips a real rule the instant it's called. Always `list_rules` first, confirm the exact rule name with the user, then toggle.
-- **OOO is read-only here.** `get_out_of_office` reports state; there is no tool to enable/disable. If the user wants to set OOO, tell them to use Outlook → File → Automatic Replies.
-- **Programmatic Access prompts** on corporate machines can silently block `send_mail`/`reply_mail`/`forward_mail`/`delete_mail`. If the user reports "you said you sent it but I don't see it", point them to Outlook → File → Options → Trust Center → Programmatic Access.
-- **First call after a cold start can take several seconds.** Don't retry as if it had failed.
-- **A meeting that has attendees is sent the moment `create_event` succeeds** — there's no "save as draft" for invites. Confirm attendee list and times before calling.
-- **Only classic Outlook is supported.** If the user is on the new Outlook (`olk.exe`), the tools won't see it. Tell them to switch back to classic Outlook.
+## Reference files
 
-## Reference files (load on demand)
+- `references/tools.md` — parameters, defaults, return shapes, and chaining.
+- `references/recipes.md` — worked workflows for triage, discovery, archives,
+  calendars, replies, and multi-mailbox operations.
+- `references/gotchas.md` — failure modes and corrective actions.
+- `references/webhooks.md` — optional OpenBot webhook companion setup and
+  behavior.
+- `references/setup.md` — installation and troubleshooting when the tools are
+  not available yet.
 
-- `references/tools.md` — every `outlook_*` tool: parameters, defaults, return shape, and notes on which fields feed into which subsequent tools.
-- `references/recipes.md` — worked examples for triage, drafting replies, weekly digests, scheduling meetings, recurring events, attachment workflows, multi-mailbox setups.
-- `references/gotchas.md` — every quirk and failure mode worth knowing, with the user-visible symptom and the corrective action.
-- `references/setup.md` — load this **only when the `outlook_*` tools aren't yet available**. It walks the user through the one-time install of the underlying integration (Windows + classic Outlook prerequisites, install command, registering with the user's MCP client, and a troubleshooting tree).
-
-Read the relevant reference file when you're about to do something for the first time in a session. The information is dense — fetching it once and keeping it in working memory is cheaper than calling tools blindly and recovering from errors.
+Read the relevant reference before doing a workflow for the first time in a
+session. It is cheaper than guessing and recovering from empty searches.

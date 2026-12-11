@@ -23,6 +23,11 @@ Worked examples for common multi-step Outlook workflows. Each recipe shows the *
 - [17. Toggle a mail rule](#17-toggle-a-mail-rule)
 - [18. Confirm OOO status](#18-confirm-ooo-status)
 - [19. Multi-mailbox: act on a shared mailbox](#19-multi-mailbox-act-on-a-shared-mailbox)
+- [20. Discover PSTs, archives, and calendars](#20-discover-psts-archives-and-calendars)
+- [21. Find a mail that is not in the default Inbox](#21-find-a-mail-that-is-not-in-the-default-inbox)
+- [22. Check whether a message was answered](#22-check-whether-a-message-was-answered)
+- [23. Read a calendar outside the default calendar](#23-read-a-calendar-outside-the-default-calendar)
+- [24. Push Outlook notifications to OpenBot](#24-push-outlook-notifications-to-openbot)
 
 ---
 
@@ -283,14 +288,114 @@ If `status: "on"`, surface that to the user. If they want to **change** OOO stat
 
 ## 19. Multi-mailbox: act on a shared mailbox
 
-When the user has more than one Outlook account or store (e.g. a personal mailbox plus a shared "Support" mailbox), the well-known names (`inbox`, `sent`, etc.) only resolve against the **default** mailbox. To target another store, qualify the path with the store display name:
+When the user has more than one Outlook account or store (e.g. a personal mailbox plus a shared "Support" mailbox), the well-known names (`inbox`, `sent`, etc.) only resolve against the **default** mailbox. Discover the store first:
 
-```
-1. outlook_whoami()                           # confirm what's bound
-2. outlook_list_folders(root=null, max_depth=2)
-   # the top-level entries are store names; pick the store you want
+```text
+1. outlook_inventory(response_format="json")
+   # inspect stores[] for display_name, accounts, kind, file_path
+2. Find the store's Inbox in mail_folders[], e.g. "Support Mailbox/Inbox".
 3. outlook_list_mails(folder="Support Mailbox/Inbox", limit=25)
-   # store name + path
+   # store-qualified path from inventory
 ```
 
-The store display name is whatever Outlook shows in the folder pane (e.g. `"Mailbox - support@example.com"`, `"Online Archive - you@example.com"`, `"Personal Folders"`). Match it case-insensitively.
+For a search rather than a list, use `outlook_find_mail(account="Support Mailbox", query="...")` or `folder_hint="Support Mailbox/Inbox"`. The store display name is whatever Outlook shows in the folder pane (e.g. `"Mailbox - support@example.com"`, `"Online Archive - you@example.com"`, or `"Personal Folders"`). Match it case-insensitively.
+
+
+## 20. Discover PSTs, archives, and calendars
+
+> "Look in my old archive / find the calendar for my other account."
+
+```text
+1. outlook_inventory(response_format="json")
+2. Inspect stores[]:
+   - kind="pst" or "ost"
+   - file_path
+   - accounts
+   - folders
+3. Inspect mail_folders[] and calendars[]; copy their path values.
+4. Inspect pst_files[] and unmounted_psts[]:
+   - mounted=true  -> already available through Outlook
+   - mounted=false -> listed in unmounted_psts; tell the user to add the PST in Outlook first
+5. Use the returned paths in later calls.
+```
+
+Do not assume a PST is searchable just because the file exists. `outlook_inventory` only reports it; it does not mount it.
+
+## 21. Find a mail that is not in the default Inbox
+
+> "Find the email about Project Atlas — I know it exists."
+
+```text
+1. outlook_find_mail(
+      query="Project Atlas",
+      scope="subject",
+      include_sent=true,
+      include_archives=true,
+      since="2026-01-01T00:00:00",
+      response_format="json")
+2. Read searched_folders and skipped_folders before deciding whether
+   the search was adequate.
+3. If nothing matches, use suggestions:
+   - widen to include_archives=true
+   - try a shorter subject query
+   - use scope="subject_body" only after narrowing folders
+   - pass account= or folder_hint= from outlook_inventory
+4. Once a hit is found, call outlook_get_mail(entry_id, store_id=...)
+   before summarizing or replying.
+```
+
+An empty result is a statement about the searched folders, not proof that the email is absent.
+
+## 22. Check whether a message was answered
+
+> "Did I reply to this?"
+
+```text
+1. outlook_find_mail(...) or outlook_list_mails(...) -> entry_id/store_id
+2. outlook_check_replied(
+      entry_id=<id>,
+      store_id=<store>,
+      include_archives=true,
+      response_format="json")
+3. Interpret:
+   - reply_found    -> show the matching sent item
+   - no_reply_found -> say which Sent folders were searched and their coverage
+   - unknown        -> Sent coverage is insufficient; do not claim unanswered
+```
+
+For a multi-mailbox profile, remember that Sent can be `Sent Items`, `Inbox/Sent`, or an archive Sent folder.
+
+## 23. Read a calendar outside the default calendar
+
+> "What's in the archive calendar next week?"
+
+```text
+1. outlook_inventory(response_format="json")
+2. Pick the calendar path from calendars[], for example:
+   "Archive PST/Calendar"
+3. outlook_list_events(
+      start="<next Monday>T00:00:00",
+      end="<next Sunday>T23:59:59",
+      calendar="Archive PST/Calendar",
+      include_recurrences=true,
+      response_format="markdown")
+```
+
+The default `calendar` parameter can be omitted only when the user means the default calendar.
+
+## 24. Push Outlook notifications to OpenBot
+
+This workflow uses the optional `outlook-mcp-openbot` companion, not an MCP tool.
+
+```text
+1. Create an OpenBot webhook routine and copy its URL + whsec_ secret.
+2. Copy openbot.env.example to .env and set OPENBOT_WEBHOOK_URL.
+3. uv run outlook-mcp-openbot set-secret
+4. uv run outlook-mcp-openbot test-event
+5. uv run outlook-mcp-openbot watch --once
+6. uv run outlook-mcp-openbot watch
+   # or install the logon task:
+   .\scripts\openbot\install-startup.ps1
+```
+
+The watcher uses `outlook_inventory` internally, monitors all discovered calendars by default, and sends signed events with retries and deduplication. See `references/webhooks.md` for event shapes and configuration.

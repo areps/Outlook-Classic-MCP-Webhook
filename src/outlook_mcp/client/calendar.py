@@ -5,7 +5,13 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from outlook_mcp.client.folders import _safe_get, get_item_by_id
+from outlook_mcp.client.folders import (
+    _safe_get,
+    find_store_for_folder,
+    folder_path,
+    get_item_by_id,
+    resolve_folder,
+)
 from outlook_mcp.constants import (
     OL_APPOINTMENT_ITEM,
     OL_FOLDER_CALENDAR,
@@ -86,8 +92,20 @@ def list_events(
     end: str | None = None,
     limit: int = 50,
     include_recurrences: bool = True,
+    calendar: str | None = None,
 ) -> dict[str, Any]:
-    cal = namespace.GetDefaultFolder(OL_FOLDER_CALENDAR)
+    if calendar:
+        cal = resolve_folder(namespace, calendar)
+        if int(_safe_get(cal, "DefaultItemType", -1)) != 1:
+            raise OutlookError(
+                f"Folder '{calendar}' is not a calendar. "
+                "Use outlook_inventory to find calendar paths."
+            )
+    else:
+        cal = namespace.GetDefaultFolder(OL_FOLDER_CALENDAR)
+    calendar_path = folder_path(namespace, cal)
+    store = find_store_for_folder(namespace, cal)
+    store_id = str(_safe_get(store, "StoreID", "") or "") if store is not None else None
     items = cal.Items
     # Outlook requires the collection sorted ascending by [Start] BEFORE
     # IncludeRecurrences is set, or recurring series expand incorrectly.
@@ -108,20 +126,31 @@ def list_events(
 
     results: list[dict[str, Any]] = []
     for ev in filtered:
-        results.append(_event_summary(ev))
+        summary = _event_summary(ev)
+        summary["calendar"] = calendar_path
+        summary["store_id"] = store_id
+        results.append(summary)
         if len(results) >= limit:
             break
 
     return {
         "start": start_dt.isoformat(),
         "end": end_dt.isoformat(),
+        "calendar": calendar_path,
+        "store_id": store_id,
         "count": len(results),
         "items": results,
     }
 
 
-def get_event(outlook: Any, namespace: Any, *, entry_id: str) -> dict[str, Any]:
-    return _event_full(get_item_by_id(namespace, entry_id))
+def get_event(
+    outlook: Any,
+    namespace: Any,
+    *,
+    entry_id: str,
+    store_id: str | None = None,
+) -> dict[str, Any]:
+    return _event_full(get_item_by_id(namespace, entry_id, store_id=store_id))
 
 
 def create_event(

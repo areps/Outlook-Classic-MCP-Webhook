@@ -26,13 +26,17 @@ def register(mcp, bridge) -> None:
     async def outlook_list_folders(
         root: Annotated[
             Optional[str],
-            Field(description="Folder to start from. Defaults to default mail store root."),
+            Field(description="Folder to start from. Defaults to every mounted store."),
         ] = None,
         max_depth: Annotated[int, Field(ge=1, le=10)] = 4,
-        response_format: Annotated[str, Field(description="'markdown' or 'json'.")] = "markdown",
+        response_format: Annotated[
+            str, Field(description="'markdown' or 'json'.")
+        ] = "markdown",
     ) -> str:
-        """List the folder tree with item and unread counts."""
-        items = await bridge.call(folders_client.list_folders, root=root, max_depth=max_depth)
+        """List folder trees across all stores with item and unread counts."""
+        items = await bridge.call(
+            folders_client.list_folders, root=root, max_depth=max_depth
+        )
         payload = {"count": len(items), "items": items}
         return format_response(payload, response_format)
 
@@ -48,8 +52,12 @@ def register(mcp, bridge) -> None:
     )
     @safe_call
     async def outlook_create_folder(
-        name: Annotated[str, Field(min_length=1, description="Name of the new folder.")],
-        parent: Annotated[str, Field(description="Parent folder. Defaults to inbox.")] = "inbox",
+        name: Annotated[
+            str, Field(min_length=1, description="Name of the new folder.")
+        ],
+        parent: Annotated[
+            str, Field(description="Parent folder. Defaults to inbox.")
+        ] = "inbox",
     ) -> str:
         """Create a sub-folder under the given parent."""
         data = await bridge.call(folders_client.create_folder, parent=parent, name=name)

@@ -1,18 +1,31 @@
 {
   "name": "outlook",
-  "version": "0.3.3",
-  "description": "Use Microsoft Outlook (classic desktop) end-to-end from your agent (Claude Code, Cowork, Copilot, Cursor, and other plugin-compatible agents) — read, search, triage, and send mail; manage calendar events and meeting invites; work with contacts, tasks, color categories, and mail rules; check Out-of-Office. Bundles the outlook-classic-mcp local MCP server and the operational skill that teaches the agent how to drive it.",
+  "version": "0.4.0",
+  "description": "Use Microsoft Outlook (classic desktop) end-to-end from your agent — discover every mailbox, PST/archive and calendar; read, search, triage, and send mail; manage events, contacts, tasks, categories, rules, and Out-of-Office; optionally push Outlook events to OpenBot through the companion webhook watcher. Bundles the outlook-classic-mcp local MCP server and the discovery-first operational skill.",
   "author": {
     "name": "Anas Ahmed Shaikh",
     "url": "https://github.com/anasahmed07/Outlook-Classic-MCP"
   },
-  "homepage": "https://github.com/anasahmed07/Outlook-Classic-MCP",
+  "homepage": "https://github.com/areps/Outlook-Classic-MCP-Webhook",
   "license": "MIT",
-  "keywords": ["outlook", "email", "calendar", "windows", "mcp"],
+  "keywords": [
+    "outlook",
+    "email",
+    "calendar",
+    "windows",
+    "mcp",
+    "webhook",
+    "openbot",
+    "pst"
+  ],
   "mcpServers": {
     "outlook": {
       "command": "uvx",
-      "args": ["--from", "outlook-classic-mcp", "outlook-mcp"]
+      "args": [
+        "--from",
+        "git+https://github.com/areps/Outlook-Classic-MCP-Webhook",
+        "outlook-mcp"
+      ]
     }
   }
 }

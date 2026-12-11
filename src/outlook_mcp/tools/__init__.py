@@ -6,6 +6,7 @@ from . import (
     categories,
     contacts,
     folders,
+    inventory,
     mail,
     ooo,
     rules,
@@ -14,5 +15,16 @@ from . import (
 
 
 def register_all(mcp, bridge) -> None:
-    for mod in (mail, folders, calendar, contacts, tasks, categories, rules, ooo, account):
+    for mod in (
+        inventory,
+        mail,
+        folders,
+        calendar,
+        contacts,
+        tasks,
+        categories,
+        rules,
+        ooo,
+        account,
+    ):
         mod.register(mcp, bridge)

@@ -4,11 +4,14 @@ REM outlook-classic-mcp Windows installer (uv-based)
 REM
 REM 1. Installs uv (Astral) if missing and uses it to fetch Python.
 REM 2. Creates .venv with Python 3.11.
-REM 3. Installs the package in editable mode (-e .).
+REM 3. Installs the package in editable mode (-e .) with the OpenBot extra.
 REM 4. Pre-warms the pywin32 typelib for Outlook.
 REM 5. Launches scripts\install_to_clients.py — interactive menu that
 REM    detects your installed MCP clients (Claude Desktop, Claude Code,
 REM    Cursor, Cline, Continue, Windsurf) and writes the configs you tick.
+REM
+REM OpenBot webhook setup is documented in README.md and
+REM skills\outlook\references\webhooks.md.
 REM ---------------------------------------------------------------------
 
 setlocal enabledelayedexpansion
@@ -21,7 +24,7 @@ set "PYTHON_EXE=%VENV_DIR%\Scripts\python.exe"
 
 echo.
 echo ========================================================================
-echo   outlook-classic-mcp installer
+echo   outlook-classic-mcp + OpenBot webhook installer
 echo   Install location: %INSTALL_DIR%
 echo ========================================================================
 echo.
@@ -67,7 +70,7 @@ if %errorlevel% neq 0 (
 
 REM ---- Install the package in editable mode ----
 echo [3/5] Installing outlook-classic-mcp (editable) and dependencies ...
-uv pip install --python "%PYTHON_EXE%" -e "%INSTALL_DIR%"
+uv pip install --python "%PYTHON_EXE%" -e "%INSTALL_DIR%[openbot]"
 if %errorlevel% neq 0 (
     echo.
     echo [error] Package install failed.
@@ -104,6 +107,13 @@ echo     npx @modelcontextprotocol/inspector "%FWD_PY%" -m outlook_mcp
 echo.
 echo   Re-run client install at any time:
 echo     "%PYTHON_EXE%" "%INSTALL_DIR%\scripts\install_to_clients.py"
+echo.
+echo   OpenBot webhook companion:
+echo     "%PYTHON_EXE%" -m outlook_mcp.openbot status
+echo     "%PYTHON_EXE%" -m outlook_mcp.openbot test-event
+echo     "%PYTHON_EXE%" -m outlook_mcp.openbot watch --once
+echo.
+echo   See README.md and skills\outlook\references\webhooks.md for setup.
 echo.
 echo ========================================================================
 echo.

@@ -40,10 +40,18 @@ def register(mcp, bridge) -> None:
         limit: Annotated[int, Field(ge=1, le=100, description="Max items.")] = 25,
         offset: Annotated[int, Field(ge=0, description="Pagination offset.")] = 0,
         unread_only: Annotated[bool, Field(description="Return only unread.")] = False,
-        since: Annotated[Optional[str], Field(description="ISO-8601 lower bound on ReceivedTime.")] = None,
-        until: Annotated[Optional[str], Field(description="ISO-8601 upper bound on ReceivedTime.")] = None,
-        from_address: Annotated[Optional[str], Field(description="Substring match on sender email.")] = None,
-        response_format: Annotated[str, Field(description="'markdown' or 'json'.")] = "markdown",
+        since: Annotated[
+            Optional[str], Field(description="ISO-8601 lower bound on ReceivedTime.")
+        ] = None,
+        until: Annotated[
+            Optional[str], Field(description="ISO-8601 upper bound on ReceivedTime.")
+        ] = None,
+        from_address: Annotated[
+            Optional[str], Field(description="Substring match on sender email.")
+        ] = None,
+        response_format: Annotated[
+            str, Field(description="'markdown' or 'json'.")
+        ] = "markdown",
     ) -> CallToolResult:
         """List mail items from a folder, newest first."""
         data = await bridge.call(
@@ -72,7 +80,9 @@ def register(mcp, bridge) -> None:
     )
     @safe_call
     async def outlook_search_mails(
-        query: Annotated[str, Field(min_length=1, description="Search keywords or DASL filter.")],
+        query: Annotated[
+            str, Field(min_length=1, description="Search keywords or DASL filter.")
+        ],
         folder: Annotated[str, Field(description="Folder to search in.")] = "inbox",
         scope: Annotated[
             str,
@@ -84,17 +94,165 @@ def register(mcp, bridge) -> None:
             ),
         ] = "subject_body",
         limit: Annotated[int, Field(ge=1, le=100)] = 25,
-        response_format: Annotated[str, Field(description="'markdown' or 'json'.")] = "markdown",
+        since: Annotated[
+            Optional[str],
+            Field(description="Optional ISO-8601 lower bound on ReceivedTime."),
+        ] = None,
+        until: Annotated[
+            Optional[str],
+            Field(description="Optional ISO-8601 upper bound on ReceivedTime."),
+        ] = None,
+        response_format: Annotated[
+            str, Field(description="'markdown' or 'json'.")
+        ] = "markdown",
     ) -> CallToolResult:
-        """Search a mail folder by subject, body, or sender."""
+        """Search one mail folder by subject, body, or sender.
+
+        For a mailbox-wide search, use outlook_find_mail instead.
+        """
         data = await bridge.call(
             mail_client.search_mails,
             query=query,
             folder=folder,
             limit=limit,
             scope=scope,
+            since=since,
+            until=until,
         )
         return ui_result(format_response(data, response_format), data)
+
+    @mcp.tool(
+        name="outlook_find_mail",
+        annotations={
+            "title": "Find mail across Outlook mailboxes and archives",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    )
+    @safe_call
+    async def outlook_find_mail(
+        query: Annotated[str, Field(min_length=1, description="Search keywords.")],
+        account: Annotated[
+            Optional[str],
+            Field(
+                description=(
+                    "Mailbox/account display name or SMTP address from "
+                    "outlook_inventory. Omit to search all visible Inboxes."
+                )
+            ),
+        ] = None,
+        folder_hint: Annotated[
+            Optional[str],
+            Field(
+                description=(
+                    "Optional exact folder path or name from outlook_inventory. "
+                    "Overrides the normal Inbox/Sent search plan."
+                )
+            ),
+        ] = None,
+        include_sent: Annotated[
+            bool,
+            Field(description="Include Sent folders in the search plan."),
+        ] = True,
+        include_archives: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Include PST/archive mail folders. Use subject-first and "
+                    "a date bound for large archives."
+                )
+            ),
+        ] = False,
+        scope: Annotated[
+            str,
+            Field(
+                description=(
+                    "Search scope: 'subject' (default, fastest), 'subject_body', "
+                    "'from', or 'dasl'."
+                )
+            ),
+        ] = "subject",
+        per_folder_limit: Annotated[int, Field(ge=1, le=50)] = 10,
+        total_limit: Annotated[int, Field(ge=1, le=200)] = 50,
+        max_folders: Annotated[int, Field(ge=1, le=50)] = 12,
+        since: Annotated[
+            Optional[str],
+            Field(description="Optional ISO-8601 lower bound on ReceivedTime."),
+        ] = None,
+        until: Annotated[
+            Optional[str],
+            Field(description="Optional ISO-8601 upper bound on ReceivedTime."),
+        ] = None,
+        response_format: Annotated[
+            str,
+            Field(description="'json' (default) or 'markdown'."),
+        ] = "json",
+    ) -> str:
+        """Find mail across accounts, Sent folders, and optionally archives.
+
+        Returns the searched folders, skipped folders, and suggestions when
+        nothing is found so an empty result is not mistaken for absence.
+        """
+        data = await bridge.call(
+            mail_client.find_mail,
+            query=query,
+            account=account,
+            folder_hint=folder_hint,
+            include_sent=include_sent,
+            include_archives=include_archives,
+            scope=scope,
+            per_folder_limit=per_folder_limit,
+            total_limit=total_limit,
+            max_folders=max_folders,
+            since=since,
+            until=until,
+        )
+        return format_response(data, response_format)
+
+    @mcp.tool(
+        name="outlook_check_replied",
+        annotations={
+            "title": "Check Sent folders for reply evidence",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    )
+    @safe_call
+    async def outlook_check_replied(
+        entry_id: Annotated[
+            str, Field(min_length=1, description="EntryID of the received mail.")
+        ],
+        store_id: Annotated[
+            Optional[str],
+            Field(description="Optional store ID returned with the mail item."),
+        ] = None,
+        include_archives: Annotated[
+            bool,
+            Field(description="Also check Sent-like folders in PST/archive stores."),
+        ] = False,
+        limit: Annotated[int, Field(ge=1, le=100)] = 25,
+        response_format: Annotated[
+            str,
+            Field(description="'json' (default) or 'markdown'."),
+        ] = "json",
+    ) -> str:
+        """Check whether a reply exists in Sent, with explicit coverage.
+
+        A no_reply_found result is evidence, not proof. Unknown or partial
+        Sent coverage must not be presented as an unanswered email.
+        """
+        data = await bridge.call(
+            mail_client.check_replied,
+            entry_id=entry_id,
+            store_id=store_id,
+            include_archives=include_archives,
+            limit=limit,
+        )
+        return format_response(data, response_format)
 
     @mcp.tool(
         name="outlook_get_mail",
@@ -110,8 +268,12 @@ def register(mcp, bridge) -> None:
     )
     @safe_call
     async def outlook_get_mail(
-        entry_id: Annotated[str, Field(min_length=1, description="EntryID of the mail item.")],
-        include_body: Annotated[bool, Field(description="Include the plain-text body.")] = True,
+        entry_id: Annotated[
+            str, Field(min_length=1, description="EntryID of the mail item.")
+        ],
+        include_body: Annotated[
+            bool, Field(description="Include the plain-text body.")
+        ] = True,
         include_html: Annotated[
             bool,
             Field(
@@ -129,7 +291,15 @@ def register(mcp, bridge) -> None:
                 description="Truncate the body beyond this many chars (0 = no limit).",
             ),
         ] = 10000,
-        response_format: Annotated[str, Field(description="'markdown' or 'json'.")] = "markdown",
+        store_id: Annotated[
+            Optional[str],
+            Field(
+                description="Optional store ID when an EntryID is not unique across stores."
+            ),
+        ] = None,
+        response_format: Annotated[
+            str, Field(description="'markdown' or 'json'.")
+        ] = "markdown",
     ) -> CallToolResult:
         """Fetch body, headers, and attachment list for one mail item.
 
@@ -142,6 +312,7 @@ def register(mcp, bridge) -> None:
             include_body=include_body,
             include_html=include_html,
             max_body_chars=max_body_chars,
+            store_id=store_id,
         )
         return ui_result(format_response(data, response_format), data)
 
@@ -157,15 +328,27 @@ def register(mcp, bridge) -> None:
     )
     @safe_call
     async def outlook_send_mail(
-        to: Annotated[list[str], Field(min_length=1, description="Recipient addresses.")],
+        to: Annotated[
+            list[str], Field(min_length=1, description="Recipient addresses.")
+        ],
         subject: Annotated[str, Field(description="Subject line.")],
-        body: Annotated[str, Field(description="Message body. Plain text unless html=True.")],
+        body: Annotated[
+            str, Field(description="Message body. Plain text unless html=True.")
+        ],
         cc: Annotated[Optional[list[str]], Field(description="CC recipients.")] = None,
-        bcc: Annotated[Optional[list[str]], Field(description="BCC recipients.")] = None,
+        bcc: Annotated[
+            Optional[list[str]], Field(description="BCC recipients.")
+        ] = None,
         html: Annotated[bool, Field(description="Treat body as HTML.")] = False,
-        attachments: Annotated[Optional[list[str]], Field(description="Absolute paths to local files.")] = None,
-        importance: Annotated[str, Field(description="One of: 'low', 'normal', 'high'.")] = "normal",
-        save_only: Annotated[bool, Field(description="If true, save to Drafts instead of sending.")] = False,
+        attachments: Annotated[
+            Optional[list[str]], Field(description="Absolute paths to local files.")
+        ] = None,
+        importance: Annotated[
+            str, Field(description="One of: 'low', 'normal', 'high'.")
+        ] = "normal",
+        save_only: Annotated[
+            bool, Field(description="If true, save to Drafts instead of sending.")
+        ] = False,
         account: Annotated[
             Optional[str],
             Field(
@@ -218,10 +401,16 @@ def register(mcp, bridge) -> None:
     @safe_call
     async def outlook_reply_mail(
         entry_id: Annotated[str, Field(description="EntryID of the mail to reply to.")],
-        body: Annotated[str, Field(description="Reply body. Quoted original is appended.")],
-        reply_all: Annotated[bool, Field(description="Reply to all recipients.")] = False,
+        body: Annotated[
+            str, Field(description="Reply body. Quoted original is appended.")
+        ],
+        reply_all: Annotated[
+            bool, Field(description="Reply to all recipients.")
+        ] = False,
         html: Annotated[bool, Field(description="Treat body as HTML.")] = False,
-        attachments: Annotated[Optional[list[str]], Field(description="Files to attach.")] = None,
+        attachments: Annotated[
+            Optional[list[str]], Field(description="Files to attach.")
+        ] = None,
     ) -> str:
         """Reply (or reply-all) to an existing mail."""
         data = await bridge.call(
@@ -247,8 +436,12 @@ def register(mcp, bridge) -> None:
     @safe_call
     async def outlook_forward_mail(
         entry_id: Annotated[str, Field(description="EntryID of the mail to forward.")],
-        to: Annotated[list[str], Field(min_length=1, description="Forward recipients.")],
-        body: Annotated[str, Field(description="Optional note above the forwarded mail.")] = "",
+        to: Annotated[
+            list[str], Field(min_length=1, description="Forward recipients.")
+        ],
+        body: Annotated[
+            str, Field(description="Optional note above the forwarded mail.")
+        ] = "",
         cc: Annotated[Optional[list[str]], Field(description="CC recipients.")] = None,
         html: Annotated[bool, Field(description="Treat body as HTML.")] = False,
     ) -> str:
@@ -315,8 +508,14 @@ def register(mcp, bridge) -> None:
     @safe_call
     async def outlook_mark_mail(
         entry_id: Annotated[str, Field(description="EntryID of the mail.")],
-        read: Annotated[Optional[bool], Field(description="True=mark read, False=unread, None=no change.")] = None,
-        flagged: Annotated[Optional[bool], Field(description="True=flag for follow-up, False=clear flag.")] = None,
+        read: Annotated[
+            Optional[bool],
+            Field(description="True=mark read, False=unread, None=no change."),
+        ] = None,
+        flagged: Annotated[
+            Optional[bool],
+            Field(description="True=flag for follow-up, False=clear flag."),
+        ] = None,
     ) -> str:
         """Toggle read state and/or follow-up flag on a mail."""
         data = await bridge.call(
@@ -337,9 +536,12 @@ def register(mcp, bridge) -> None:
     @safe_call
     async def outlook_save_attachments(
         entry_id: Annotated[str, Field(description="EntryID of the mail.")],
-        output_dir: Annotated[str, Field(description="Absolute directory under your user profile.")],
+        output_dir: Annotated[
+            str, Field(description="Absolute directory under your user profile.")
+        ],
         attachment_index: Annotated[
-            Optional[int], Field(ge=1, description="1-indexed attachment. Omit to save all.")
+            Optional[int],
+            Field(ge=1, description="1-indexed attachment. Omit to save all."),
         ] = None,
     ) -> str:
         """Save one or all attachments from a mail to a local directory."""

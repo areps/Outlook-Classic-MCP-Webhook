@@ -22,7 +22,17 @@ All datetimes the integration returns are in the **user's local timezone with an
 
 ## "Search doesn't find the email I described"
 
-`outlook_search_mails` matches items containing **all** the query words in any order — not the exact phrase, and not fuzzy. If a multi-word query misses, drop to the one or two most distinctive words. Keep in mind it searches **one folder at a time** (default: inbox) — check Sent or other folders explicitly if relevant.
+First check **where** the search ran. `outlook_search_mails` searches one folder at a time and defaults to the default mailbox's Inbox. `outlook_find_mail` searches all visible Inboxes plus Sent by default; archive/PST folders are opt-in.
+
+**Fix**:
+
+1. Call `outlook_inventory` to discover stores and folder paths.
+2. Use `outlook_find_mail(query=..., include_archives=true)` or a store-qualified `folder_hint`.
+3. Start with `scope="subject"` and a few distinctive words. Multi-word queries require all words, not an exact phrase.
+4. For archives, add `since`/`until` before trying `scope="subject_body"`.
+5. Read `searched_folders` and `suggestions`; an empty result only means the item was not in those folders.
+
+If the user says the email exists, never conclude it is absent from one empty search.
 
 ## Toggling a rule changed the user's actual mail flow before they confirmed
 
@@ -152,7 +162,34 @@ If the numbers disagree, trust the per-item `unread` flag.
 
 `folder="inbox"` always resolves to the **default** mailbox's Inbox. If the user has multiple stores (a primary + a shared mailbox + an archive), the shortcut won't reach the others.
 
-**Fix**: use a store-qualified path. `outlook_list_folders(root=null)` shows the top-level store names; pass `"<Store Display Name>/Inbox"`. Confirm the active mailbox with `outlook_whoami` if you're not sure which is which.
+**Fix**: call `outlook_inventory` first and use a store-qualified path from `mail_folders`. `outlook_list_folders(root=null)` now lists every mounted store. For a search, use `outlook_find_mail(account="...", query="...")` or `folder_hint="<Store Display Name>/Inbox"`. Confirm the active mailbox with `outlook_whoami` if you're not sure which is which.
+
+## PST file found on disk but its mail is not searchable
+
+`outlook_inventory` can report a local `.pst` in `unmounted_psts` with `mounted=false`. That is a filesystem discovery only; Outlook has not opened the store.
+
+**Fix**: ask the user to add the PST in Outlook (File → Open & Export → Open Outlook Data File), then call `outlook_inventory` again. Never claim an unmounted PST was searched.
+
+## Calendar events are missing from a PST or secondary account
+
+`outlook_list_events` defaults to the default calendar. PSTs and secondary accounts often have their own `Calendar` folders.
+
+**Fix**: call `outlook_inventory`, choose the calendar path from `calendars[]`, and pass it as `calendar=` to `outlook_list_events`. Archive calendars can be included in the webhook watcher with `OUTLOOK_WEBHOOK_INCLUDE_ARCHIVE_CALENDARS=true`.
+
+## "The email is unanswered" but the reply is in a different Sent folder
+
+Sent mail can be in `Sent Items`, `Inbox/Sent`, a shared mailbox's Sent folder, or an archive PST. Portal replies may not appear in any visible Sent folder.
+
+**Fix**: call `outlook_check_replied` with the right `store_id` and `include_archives=true` when appropriate. Report `coverage`; treat `unknown` or missing Sent folders as insufficient evidence, not as unanswered.
+
+## OpenBot test event is queued but never delivered
+
+Check `outlook-mcp-openbot status` and the log under `%LOCALAPPDATA%\OutlookClassicMCPWebhook`.
+
+- HTTP 401: secret/signature mismatch or a Windows clock skew over five minutes.
+- HTTP 404: stale routine URL or the routine is no longer webhook-triggered.
+- HTTP 503 / network retry: OpenBot host offline or sleeping; leave the watcher running.
+- No mail on first run: expected. The first run establishes the cursor and does not send a backlog.
 
 ## Send error mentions "ResolveAll" or "recipient could not be resolved"
 

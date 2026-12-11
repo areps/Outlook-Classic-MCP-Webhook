@@ -1,21 +1,30 @@
 {
-  "name": "outlook-classic-mcp",
+  "name": "outlook-classic-mcp-webhook",
   "owner": {
-    "name": "Anas Ahmed Shaikh",
-    "url": "https://github.com/anasahmed07"
+    "name": "areps",
+    "url": "https://github.com/areps"
   },
   "metadata": {
-    "description": "Single-plugin marketplace that ships the `outlook` agent plugin (Claude Code, Cowork, Copilot, Cursor, and other plugin-compatible agents) — full Microsoft Outlook (classic desktop) integration: mail, calendar, contacts, tasks, categories, rules, OOO."
+    "description": "Single-plugin marketplace for the Outlook Classic MCP Webhook fork: whole-profile mailbox/PST/calendar discovery, Outlook mail and calendar tools, and an optional OpenBot webhook companion."
   },
   "plugins": [
     {
       "name": "outlook",
       "source": "./",
-      "description": "Use Microsoft Outlook end-to-end from your agent. Bundles the outlook-classic-mcp local MCP server and the operational skill that teaches the agent how to drive it.",
-      "version": "0.3.3",
+      "description": "Use Microsoft Outlook end-to-end from your agent, with discovery-first PST/archive/calendar awareness and optional OpenBot webhook notifications.",
+      "version": "0.4.0",
       "category": "productivity",
-      "keywords": ["outlook", "email", "calendar", "windows", "mcp"],
-      "homepage": "https://github.com/anasahmed07/Outlook-Classic-MCP"
+      "keywords": [
+        "outlook",
+        "email",
+        "calendar",
+        "windows",
+        "mcp",
+        "webhook",
+        "openbot",
+        "pst"
+      ],
+      "homepage": "https://github.com/areps/Outlook-Classic-MCP-Webhook"
     }
   ]
 }
